@@ -1,6 +1,8 @@
 import hashlib
 import json
 import os
+import re
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -26,6 +28,27 @@ EMBEDDINGS_FILE = "chunk_embeddings.npy"
 MANIFEST_FILE = "index_manifest.json"
 
 _model = None
+
+# The source corpus is in English, while users may search in Spanish and with
+# everyday wording. Expand common phrases to English terms used in the notes.
+_QUERY_EXPANSIONS = {
+    "dolor en el pecho": "chest pain chest discomfort thoracic pain angina",
+    "dolor de pecho": "chest pain chest discomfort thoracic pain angina",
+    "me duele el pecho": "chest pain chest discomfort thoracic pain angina",
+    "dolor toracico": "chest pain chest discomfort thoracic pain angina",
+    "opresion en el pecho": "chest tightness chest pressure chest pain",
+    "falta de aire": "shortness of breath dyspnea difficulty breathing breathlessness",
+    "me falta el aire": "shortness of breath dyspnea difficulty breathing breathlessness",
+    "dificultad para respirar": "difficulty breathing shortness of breath dyspnea",
+    "no puedo respirar": "difficulty breathing shortness of breath dyspnea",
+    "respira con dificultad": "labored breathing difficulty breathing dyspnea",
+    "dolor de panza": "abdominal pain stomach ache belly pain",
+    "dolor de estomago": "abdominal pain stomach ache belly pain",
+    "dolor de cabeza": "headache head pain cephalalgia",
+    "perdida del conocimiento": "loss of consciousness syncope fainting",
+    "se desmayo": "syncope fainting loss of consciousness",
+    "palpitaciones": "palpitations racing heartbeat irregular heartbeat",
+}
 
 
 def get_model():
@@ -263,12 +286,36 @@ def search_documents(
     if n_docs <= 0:
         return []
 
-    hits = search_chunks(
-        index,
-        query,
-        k=max(n_docs * 10, 40),
-        specialty=specialty,
-        model=model,
+    normalized_query = unicodedata.normalize("NFKD", query.casefold())
+    normalized_query = "".join(
+        char for char in normalized_query if not unicodedata.combining(char)
+    )
+    normalized_query = re.sub(r"[^a-z0-9]+", " ", normalized_query).strip()
+    padded_query = f" {normalized_query} "
+    expansions = {
+        expansion
+        for phrase, expansion in _QUERY_EXPANSIONS.items()
+        if f" {phrase} " in padded_query
+    }
+    query_variants = [query]
+    if expansions:
+        query_variants.append(" ".join(sorted(expansions)))
+
+    hits_by_chunk = {}
+    for query_variant in query_variants:
+        for hit in search_chunks(
+            index,
+            query_variant,
+            k=max(n_docs * 10, 40),
+            specialty=specialty,
+            model=model,
+        ):
+            chunk_key = hit["chunk_id"]
+            previous = hits_by_chunk.get(chunk_key)
+            if previous is None or hit["similarity"] > previous["similarity"]:
+                hits_by_chunk[chunk_key] = hit
+    hits = sorted(
+        hits_by_chunk.values(), key=lambda hit: hit["similarity"], reverse=True
     )
 
     grouped = {}
