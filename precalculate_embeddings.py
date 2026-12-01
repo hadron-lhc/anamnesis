@@ -1,12 +1,29 @@
-import pandas as pd
-import numpy as np
-from sentence_transformers import SentenceTransformer
+import sys
 from pathlib import Path
 
-DATA_PATH = Path("data")
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "src"))
+
+from embeddings import (  # noqa: E402
+    CHUNK_OVERLAP,
+    CHUNK_TOKENS,
+    DATA_PATH,
+    MODEL_NAME,
+    build_index,
+    save_index,
+)
+
 df = pd.read_csv(DATA_PATH / "processed.csv")
-print(f"Calculando embeddings para {len(df)} filas...")
-model = SentenceTransformer("paraphrase-MiniLM-L3-v2")
-embeddings = model.encode(df["description"].tolist(), show_progress_bar=True)
-np.save(DATA_PATH / "embeddings.npy", embeddings)
-print("✅ Listo! Archivo guardado en data/embeddings.npy")
+print(f"Calculando chunks y embeddings para {len(df)} documentos...")
+print(f"Modelo: {MODEL_NAME} | tokens: {CHUNK_TOKENS} | overlap: {CHUNK_OVERLAP}")
+
+index = build_index(df, show_progress_bar=True)
+save_index(index)
+
+manifest = index["manifest"]
+print(f"Documentos: {manifest['documents']}")
+print(f"Chunks: {manifest['chunks']}")
+print(f"Dimensión: {manifest['embedding_dim']}")
+print(f"Guardado en {DATA_PATH}")

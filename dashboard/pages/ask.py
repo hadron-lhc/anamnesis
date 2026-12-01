@@ -1,28 +1,28 @@
-import streamlit as st
-import pandas as pd
-from pathlib import Path
 import sys
+from pathlib import Path
 
-sys.path.append(str(Path(__file__).parent.parent.parent / "src"))
+import pandas as pd
+import streamlit as st
 
-from embeddings import get_or_build_index
-from rag import ask
-from custom import apply_custom_styles
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+sys.path.append(str(Path(__file__).resolve().parent.parent.parent / "src"))
 
+from custom import apply_custom_styles  # noqa: E402
+from embeddings import get_or_build_index  # noqa: E402
+from rag import ask  # noqa: E402
 
-DATA_PATH = Path(__file__).parent.parent.parent / "data"
+DATA_PATH = Path(__file__).resolve().parent.parent.parent / "data"
 
 apply_custom_styles()
-
-st.set_page_config(page_title="Ask Assistant", layout="wide")
-st.title("🤖 Medical Assistant")
+st.set_page_config(page_title="Asistente", layout="wide")
+st.title("🤖 Asistente de investigación clínica")
 st.markdown(
-    "Ask questions about the clinical cases. Answers are based only on real transcriptions."
+    "Consulta las transcripciones disponibles. Cada respuesta se basa en "
+    "fragmentos recuperados del conjunto de datos e incluye sus casos fuente."
 )
-
-# Aviso importante — el modelo responde basado en datos reales
 st.warning(
-    "⚠️ This tool is for research purposes only and does not constitute medical advice."
+    "Herramienta para investigación. No constituye consejo médico ni sirve "
+    "para tomar decisiones sobre la atención de pacientes."
 )
 
 
@@ -32,20 +32,67 @@ def load_collection():
     return get_or_build_index(df)
 
 
-collection = load_collection()
+with st.spinner("Cargando transcripciones e índice de búsqueda..."):
+    collection = load_collection()
 
-# Input
-question = st.text_area(
-    "Your question",
-    placeholder="e.g. What are the most common symptoms in cardiovascular patients?",
-)
 n_context = st.slider(
-    "Number of cases to use as context", min_value=3, max_value=10, value=5
+    "Casos que se usarán como contexto", min_value=3, max_value=10, value=5
 )
 
-if st.button("Ask") and question:
-    with st.spinner("Searching cases and generating answer..."):
-        answer = ask(collection, question, n_context=n_context)
-    st.divider()
-    st.markdown("### Answer")
-    st.write(answer)
+if "assistant_messages" not in st.session_state:
+    st.session_state.assistant_messages = []
+
+for message in st.session_state.assistant_messages:
+    with st.chat_message(message["role"]):
+        st.markdown(message["content"])
+        if message.get("sources"):
+            with st.expander("Casos fuente"):
+                for source in message["sources"]:
+                    st.markdown(
+                        f"**Caso {source['id']}** — {source['specialty']} — "
+                        f"{source['sample_name']} · relevancia "
+                        f"{source['score']:.3f}"
+                    )
+                    st.caption(source["excerpt"])
+
+question = st.chat_input("Escribe tu pregunta sobre las transcripciones")
+if question:
+    st.session_state.assistant_messages.append(
+        {"role": "user", "content": question}
+    )
+    with st.chat_message("user"):
+        st.markdown(question)
+
+    with st.chat_message("assistant"):
+        with st.spinner("Buscando casos relevantes y redactando la respuesta..."):
+            try:
+                result = ask(collection, question, n_context=n_context)
+            except (RuntimeError, ValueError) as error:
+                st.error(str(error))
+            except Exception:
+                st.error(
+                    "No se pudo completar la consulta. Verifica la configuración "
+                    "del asistente y vuelve a intentarlo."
+                )
+            else:
+                st.markdown(result["answer"])
+                if result["sources"]:
+                    with st.expander("Casos fuente"):
+                        for source in result["sources"]:
+                            st.markdown(
+                                f"**Caso {source['id']}** — {source['specialty']} — "
+                                f"{source['sample_name']} · relevancia "
+                                f"{source['score']:.3f}"
+                            )
+                            st.caption(source["excerpt"])
+                st.session_state.assistant_messages.append(
+                    {
+                        "role": "assistant",
+                        "content": result["answer"],
+                        "sources": result["sources"],
+                    }
+                )
+
+if st.session_state.assistant_messages and st.button("Nueva conversación"):
+    st.session_state.assistant_messages = []
+    st.rerun()

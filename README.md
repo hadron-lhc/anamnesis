@@ -14,8 +14,8 @@
 
 Anamnesis processes real clinical transcriptions and lets you:
 
-- **Search semantically** — find cases by meaning, not just keywords
-- **Ask the assistant** — get answers grounded in real clinical cases via RAG
+- **Search semantically** — find cases by meaning across full transcriptions, not just descriptions
+- **Ask the assistant** — get answers grounded in real clinical cases, with cited sources
 - **Explore entities** — visualize the most common diseases, medications and symptoms
 - **Filter by specialty** — Surgery, Cardiology, Neurology and 37 more
 
@@ -39,13 +39,16 @@ Anamnesis processes real clinical transcriptions and lets you:
 User
  ↓
 Streamlit Dashboard
- ↓              ↓
-ChromaDB      Groq LLM
-(semantic     (RAG answers)
- search)
+ ↓                    ↓
+Chunk index        Groq LLM
+(NumPy cosine      (RAG answers with
+ similarity)        source citations)
+ ↑
+Chunked transcriptions
+(4966 cases, ~20k passages)
  ↑
 Processed Dataset
-(4966 transcriptions + NER entities)
+(transcriptions + NER entities)
 ```
 
 ## Tech Stack
@@ -55,7 +58,7 @@ Processed Dataset
 | Dashboard  | Streamlit                                                                                                  |
 | NLP / NER  | HuggingFace Transformers (`d4data/biomedical-ner-all`)                                                     |
 | Embeddings | Sentence Transformers (`all-MiniLM-L6-v2`)                                                                 |
-| Vector DB  | ChromaDB                                                                                                   |
+| Retrieval  | NumPy cosine similarity over token-aware transcription chunks                                              |
 | LLM        | Groq (`llama-3.3-70b-versatile`)                                                                           |
 | Data       | [MTSamples](https://www.kaggle.com/datasets/tboyle10/medicaltranscriptions) — 4966 clinical transcriptions |
 
@@ -67,8 +70,9 @@ anamnesis/
 │   ├── exploration.py   # EDA
 │   ├── clean.py         # Data cleaning
 │   ├── ner.py           # Named Entity Recognition pipeline
-│   ├── embeddings.py    # ChromaDB vector index
-│   └── rag.py           # RAG pipeline with Groq
+│   ├── chunking.py      # Token-aware transcription chunking
+│   ├── embeddings.py    # Chunk index, retrieval and metadata
+│   └── rag.py           # RAG pipeline with Groq and citations
 ├── dashboard/
 │   ├── app.py           # Streamlit entry point
 │   ├── custom.py        # Shared styles
@@ -78,7 +82,11 @@ anamnesis/
 │       ├── ask.py
 │       └── analytics.py
 ├── data/
-│   └── processed.csv    # 4966 transcriptions + NER entities
+│   ├── processed.csv         # 4966 transcriptions + NER entities
+│   ├── chunks.jsonl          # Indexed transcription passages
+│   ├── documents.jsonl       # Case metadata
+│   ├── chunk_embeddings.npy  # Precomputed chunk vectors
+│   └── index_manifest.json   # Model, chunking and dataset fingerprint
 └── .streamlit/
     └── config.toml
 ```
@@ -96,7 +104,16 @@ pip install -r requirements.txt
 ```
 HF_TOKEN=your_huggingface_token
 GROQ_API_KEY=your_groq_api_key
+# Optional: override the default model
+GROQ_MODEL=openai/gpt-oss-120b
 ```
+
+For Streamlit Community Cloud, add `GROQ_API_KEY` (and optionally
+`GROQ_MODEL`) under **App settings → Secrets**. The assistant defaults to
+`openai/gpt-oss-120b`; choose a model that is enabled for your Groq account if
+you override it. The chat displays each answer's source cases and reports
+actionable messages for missing keys, invalid model IDs, authentication
+problems, and rate limits.
 
 **Run:**
 
@@ -104,8 +121,9 @@ GROQ_API_KEY=your_groq_api_key
 streamlit run dashboard/app.py
 ```
 
-> **Note**: The first run downloads the NER model (~270MB) and builds the ChromaDB index.
-> This takes ~10 minutes. Subsequent runs load from cache instantly.
+> **Note**: The repository ships with the precomputed chunk index, so the dashboard
+> only loads the embedding model and artifacts at startup. To regenerate the index
+> after changing the dataset, run `python precalculate_embeddings.py`.
 
 ## Dataset
 

@@ -1,0 +1,10 @@
+{
+  "index_version": 2,
+  "model": "sentence-transformers/all-MiniLM-L6-v2",
+  "embedding_dim": 384,
+  "chunk_tokens": 240,
+  "overlap_tokens": 48,
+  "documents": 4966,
+  "chunks": 20087,
+  "dataset_fingerprint": "0b22067c441b1cfe0e3d9b983244d9d899e2a652c341649a202f913c19ce4fa5"
+}

@@ -1,14 +1,16 @@
-import streamlit as st
-import pandas as pd
-from pathlib import Path
 import sys
+from pathlib import Path
 
-sys.path.append(str(Path(__file__).parent.parent.parent / "src"))
+import pandas as pd
+import streamlit as st
 
-from embeddings import get_model, get_or_build_index, search
-from custom import apply_custom_styles
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+sys.path.append(str(Path(__file__).resolve().parent.parent.parent / "src"))
 
-DATA_PATH = Path(__file__).parent.parent.parent / "data"
+from custom import apply_custom_styles  # noqa: E402
+from embeddings import get_model, get_or_build_index, search_documents  # noqa: E402
+
+DATA_PATH = Path(__file__).resolve().parent.parent.parent / "data"
 
 apply_custom_styles()
 st.set_page_config(page_title="Search", layout="wide")
@@ -33,7 +35,6 @@ def load_collection():
     return get_or_build_index(df, model=model)
 
 
-# Pre-cargar al arrancar
 with st.spinner("Loading model and index... (first time only)"):
     load_model()
     collection = load_collection()
@@ -49,12 +50,25 @@ n_results = st.slider("Number of results", min_value=1, max_value=20, value=5)
 
 if st.button("Search") and query:
     specialty_filter = None if specialty == "All" else specialty
-    results = search(collection, query, n=n_results, specialty=specialty_filter)
+    results = search_documents(
+        collection,
+        query,
+        n_docs=n_results,
+        specialty=specialty_filter,
+    )
     st.divider()
     if not results:
         st.warning("No results found for the selected filters.")
-    for i, r in enumerate(results):
+    for i, result in enumerate(results):
         with st.expander(
-            f"Result {i + 1} — {r['specialty']} (distance: {r['distance']:.3f})"
+            f"Result {i + 1} — {result['specialty']} — "
+            f"{result['sample_name']} (score: {result['score']:.3f})"
         ):
-            st.write(r["document"])
+            st.caption(result["description"])
+            st.markdown("**Best matching excerpts**")
+            for chunk in result["chunks"]:
+                st.write(chunk["text"])
+
+            row = df.iloc[int(result["id"])]
+            st.markdown("**Full transcription**")
+            st.write(row["transcription"])
