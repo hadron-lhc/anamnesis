@@ -17,7 +17,8 @@ from embeddings import get_or_build_index, search_documents
 load_dotenv()
 
 DATA_PATH = Path(__file__).parent.parent / "data"
-GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
+GROQ_MODEL = os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL)
 MAX_CONTEXT_CHARS = 12000
 
 
@@ -119,18 +120,27 @@ def ask(collection, question, n_context=5):
     prompt = build_prompt(question, docs)
 
     try:
-        response = client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.1,
-            max_tokens=900,
-        )
-    except NotFoundError as error:
-        raise RuntimeError(
-            f"Groq no reconoce el modelo '{model}'. Actualiza GROQ_MODEL "
-            "a un modelo habilitado para tu cuenta (recomendado: "
-            "openai/gpt-oss-120b) en la configuración del deploy."
-        ) from error
+        response = None
+        attempted_models = dict.fromkeys((model, DEFAULT_GROQ_MODEL))
+        for candidate_model in attempted_models:
+            try:
+                response = client.chat.completions.create(
+                    model=candidate_model,
+                    messages=[{"role": "user", "content": prompt}],
+                    temperature=0.1,
+                    max_tokens=900,
+                )
+                break
+            except NotFoundError as error:
+                if candidate_model == DEFAULT_GROQ_MODEL:
+                    raise RuntimeError(
+                        "Groq no reconoce el modelo configurado ni el modelo "
+                        f"predeterminado ({DEFAULT_GROQ_MODEL}). Revisa el "
+                        "acceso de la cuenta y el secreto GROQ_MODEL."
+                    ) from error
+                # An old or unavailable GROQ_MODEL may remain in deploy config;
+                # retry with the current default before failing the chat.
+                continue
     except AuthenticationError as error:
         raise RuntimeError(
             "Groq rechazó la clave API. Revisa GROQ_API_KEY en los secretos "
