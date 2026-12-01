@@ -1,3 +1,4 @@
+import re
 import sys
 from pathlib import Path
 
@@ -12,6 +13,13 @@ from embeddings import get_or_build_index  # noqa: E402
 from rag import ask  # noqa: E402
 
 DATA_PATH = Path(__file__).resolve().parent.parent.parent / "data"
+
+
+def _safe_error_message(error):
+    message = str(error).strip() or "Sin detalle adicional."
+    message = re.sub(r"gsk_[A-Za-z0-9_-]+", "gsk_[REDACTED]", message)
+    message = re.sub(r"Bearer\s+\S+", "Bearer [REDACTED]", message, flags=re.I)
+    return f"{type(error).__name__}: {message[:500]}"
 
 apply_custom_styles()
 st.set_page_config(page_title="Asistente", layout="wide")
@@ -69,10 +77,10 @@ if question:
                 result = ask(collection, question, n_context=n_context)
             except (RuntimeError, ValueError) as error:
                 st.error(str(error))
-            except Exception:
+            except Exception as error:
                 st.error(
-                    "No se pudo completar la consulta. Verifica la configuración "
-                    "del asistente y vuelve a intentarlo."
+                    "No se pudo completar la consulta. Detalle técnico: "
+                    f"{_safe_error_message(error)}"
                 )
             else:
                 st.markdown(result["answer"])
